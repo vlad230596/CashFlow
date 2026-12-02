@@ -93,7 +93,7 @@ export function isOzonSavedCategorySummary(
     showsCurrentCashbackMonth(heading ?? '') && !hasSelectionControls;
 }
 
-function findExpiryLabel(root: ParentNode): string | null {
+function findAccrualLabel(root: ParentNode): string | null {
   const cashbackRoot = root.querySelector<HTMLElement>('[data-testid="cashback-help-container"]');
   const candidates = cashbackRoot?.querySelectorAll<HTMLElement>('*') ?? [];
   return (
@@ -165,7 +165,10 @@ export function extractOzonCashbackCategories(
     typeof location === 'undefined' ? '' : location.pathname,
     Boolean(container.querySelector('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"]')),
   );
-  const expiresInLabel = findExpiryLabel(root);
+  // «Копится до 11 декабря» is when the month's cashback is paid out, not
+  // when the categories end: Ozon categories always cover the calendar month.
+  // Keep the label visible as a subtitle but do not export it as an expiry.
+  const accrualLabel = findAccrualLabel(root);
   const categories: OzonCashbackCategory[] = [];
 
   for (const item of container.querySelectorAll<HTMLElement>('[data-testid="carousel-item"]')) {
@@ -177,18 +180,18 @@ export function extractOzonCashbackCategories(
 
     const image = item.querySelector<HTMLImageElement>('img');
     const lines = detailLines(ozonTextLines(item), parsed)
-      .filter((line) => line !== expiresInLabel);
+      .filter((line) => line !== accrualLabel);
     categories.push(withDetails({
       type: 'standard',
       ...parsed,
-      subtitle: expiresInLabel,
+      subtitle: accrualLabel,
       description: null,
       iconUrl: image?.currentSrc || image?.src || null,
       iconBackgroundColor: null,
       selected: true,
       confirmed,
       group,
-      expiresInLabel,
+      expiresInLabel: null,
     }, lines));
   }
 

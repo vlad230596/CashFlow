@@ -2261,46 +2261,105 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
         offersByNeedKey.putIfAbsent(key, () => []).add(offer);
       }
     }
+    final entries = <({CardModel card, List<CashbackCategoryModel> categories})>[];
+    for (final card in dataProvider.cards) {
+      final cardId = card.id;
+      final categories = cardId == null
+          ? <CashbackCategoryModel>[]
+          : (periodCategories
+              .where((category) => category.cardId == cardId)
+              .toList()
+            ..sort((a, b) {
+              if (a.isSelected != b.isSelected) {
+                return a.isSelected ? -1 : 1;
+              }
+              final aRejected = _rejectedCategoryIds.contains(a.id);
+              final bRejected = _rejectedCategoryIds.contains(b.id);
+              if (aRejected != bRejected) return aRejected ? 1 : -1;
+              return b.cashbackPercent.compareTo(a.cashbackPercent);
+            }));
+      entries.add((card: card, categories: categories));
+    }
+
+    Widget buildEntry(
+        ({CardModel card, List<CashbackCategoryModel> categories}) entry) {
+      if (entry.card.id == null) {
+        return const Card(
+          child: Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Карта без ID'),
+          ),
+        );
+      }
+      return _buildBankCard(
+        context,
+        dataProvider,
+        entry.card,
+        entry.categories,
+        offersByNeedKey,
+      );
+    }
+
+    const spacing = 12.0;
     return LayoutBuilder(
       builder: (context, constraints) {
-        return GridView.builder(
-          padding: const EdgeInsets.all(12),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: constraints.maxWidth < 600 ? 600 : 430,
-            mainAxisExtent: 390,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
+        final width = constraints.maxWidth - spacing * 2;
+        final columnCount =
+            width < 600 ? 1 : ((width + spacing) / (430 + spacing)).ceil();
+        // Masonry: each card is as tall as its categories, so a card without
+        // categories stays small and a long one shows every row without an
+        // inner scroll. Cards go to the currently shortest column, which keeps
+        // the reading order close to the card order.
+        final columns = List.generate(columnCount, (_) => <Widget>[]);
+        final heights = List.filled(columnCount, 0.0);
+        for (final entry in entries) {
+          var target = 0;
+          for (var index = 1; index < columnCount; index++) {
+            if (heights[index] < heights[target]) target = index;
+          }
+          if (columns[target].isNotEmpty) {
+            columns[target].add(const SizedBox(height: spacing));
+          }
+          columns[target].add(buildEntry(entry));
+          heights[target] += _estimatedBankCardHeight(entry.categories) +
+              spacing;
+        }
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(spacing),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var index = 0; index < columnCount; index++) ...[
+                if (index > 0) const SizedBox(width: spacing),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: columns[index],
+                  ),
+                ),
+              ],
+            ],
           ),
-          itemCount: dataProvider.cards.length,
-          itemBuilder: (context, index) {
-            final card = dataProvider.cards[index];
-            final cardId = card.id;
-            if (cardId == null) {
-              return const Card(child: Center(child: Text('Карта без ID')));
-            }
-            final categories = periodCategories
-                .where((category) => category.cardId == cardId)
-                .toList()
-              ..sort((a, b) {
-                if (a.isSelected != b.isSelected) {
-                  return a.isSelected ? -1 : 1;
-                }
-                final aRejected = _rejectedCategoryIds.contains(a.id);
-                final bRejected = _rejectedCategoryIds.contains(b.id);
-                if (aRejected != bRejected) return aRejected ? 1 : -1;
-                return b.cashbackPercent.compareTo(a.cashbackPercent);
-              });
-            return _buildBankCard(
-              context,
-              dataProvider,
-              card,
-              categories,
-              offersByNeedKey,
-            );
-          },
         );
       },
     );
+  }
+
+  /// Rough height of a bank card, used only to balance the masonry columns.
+  double _estimatedBankCardHeight(List<CashbackCategoryModel> categories) {
+    const header = 50.0;
+    const footer = 40.0;
+    if (categories.isEmpty) return header + 32 + footer;
+    var rows = 0.0;
+    for (final category in categories) {
+      rows += 37;
+      if (category.maxCashbackAmount != null ||
+          category.minPurchaseAmount != null) {
+        rows += 13;
+      }
+      if (_rejectedCategoryIds.contains(category.id)) rows += 13;
+    }
+    return header + rows + footer;
   }
 
   void _openCardCategories(BuildContext context, int cardId) {
@@ -2340,10 +2399,13 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
 
     return Card(
       clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
             child: Row(
               children: [
                 // The card itself leads to what is selected on it this month.
@@ -2433,90 +2495,116 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
             ),
           ),
           const Divider(height: 1),
-          Expanded(
-            child: categories.isEmpty
-                ? const Center(child: Text('Нет категорий'))
-                : ListView.separated(
-                    itemCount: categories.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final category = categories[index];
-                      final groupTitle = _needs.primaryTitle(category);
-                      final groupKey = _needs.keysFor(category).first;
-                      return ListTile(
-                        dense: true,
-                        leading: Icon(
-                          CategoryInfo.getCategoryIcon(category.name),
-                          color: CategoryInfo.getCategoryColor(category.name),
-                          size: 19,
-                        ),
-                        title: Text(
-                          category.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CashbackLimitsLabel(
-                              maxCashbackAmount: category.maxCashbackAmount,
-                              minPurchaseAmount: category.minPurchaseAmount,
-                              fontSize: 10,
-                            ),
-                            if (_rejectedCategoryIds.contains(category.id))
-                              Text(
-                                'Исключено из плана',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CashbackDescriptionButton(
-                              categoryName: category.name,
-                              description: category.description,
-                              iconSize: 16,
-                            ),
-                            Text(
-                              '${category.isStackableBonus ? '+' : ''}${_formatPercent(category.cashbackPercent)}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            _buildDecisionControls(
-                              context,
-                              dataProvider,
-                              category,
-                              MonthlyPlanGroup(
-                                key: groupKey,
-                                title: groupTitle,
-                                offers: offersByNeedKey[groupKey] ?? const [],
-                              ),
-                            ),
-                          ],
-                        ),
-                        onLongPress: () =>
-                            _openCategoryEditor(context, category),
-                      );
-                    },
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _showAddCategoriesDialog(context, cardId),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Добавить категории'),
+          if (categories.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Нет категорий',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
+            )
+          else
+            for (var index = 0; index < categories.length; index++) ...[
+              if (index > 0) const Divider(height: 1),
+              _buildBankCategoryRow(
+                context,
+                dataProvider,
+                categories[index],
+                offersByNeedKey,
+              ),
+            ],
+          const Divider(height: 1),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size.fromHeight(36),
+              shape: const RoundedRectangleBorder(),
             ),
+            onPressed: () => _showAddCategoriesDialog(context, cardId),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Добавить категории'),
           ),
         ],
+      ),
+    );
+  }
+
+  /// One compact row: a single line unless the category has limits or is
+  /// excluded from the plan.
+  Widget _buildBankCategoryRow(
+    BuildContext context,
+    DataProvider dataProvider,
+    CashbackCategoryModel category,
+    Map<String, List<CashbackCategoryModel>> offersByNeedKey,
+  ) {
+    final groupKey = _needs.keysFor(category).first;
+    final rejected = _rejectedCategoryIds.contains(category.id);
+    final hasLimits = category.maxCashbackAmount != null ||
+        category.minPurchaseAmount != null;
+    return InkWell(
+      onLongPress: () => _openCategoryEditor(context, category),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
+        child: Row(
+          children: [
+            Icon(
+              CategoryInfo.getCategoryIcon(category.name),
+              color: CategoryInfo.getCategoryColor(category.name),
+              size: 18,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    category.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  if (hasLimits)
+                    CashbackLimitsLabel(
+                      maxCashbackAmount: category.maxCashbackAmount,
+                      minPurchaseAmount: category.minPurchaseAmount,
+                      fontSize: 10,
+                    ),
+                  if (rejected)
+                    Text(
+                      'Исключено из плана',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            CashbackDescriptionButton(
+              categoryName: category.name,
+              description: category.description,
+              iconSize: 16,
+            ),
+            Text(
+              '${category.isStackableBonus ? '+' : ''}${_formatPercent(category.cashbackPercent)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            _buildDecisionControls(
+              context,
+              dataProvider,
+              category,
+              MonthlyPlanGroup(
+                key: groupKey,
+                title: _needs.primaryTitle(category),
+                offers: offersByNeedKey[groupKey] ?? const [],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

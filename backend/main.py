@@ -4891,6 +4891,11 @@ def _category_period(generated_at, expires_in_label):
         return start, default_end
 
     label = str(expires_in_label).strip().lower()
+    # Ozon's «Копится до 11 декабря» is the cashback payout date; the
+    # categories themselves still cover the calendar month. Older extension
+    # builds exported it as the expiry, so ignore it here as well.
+    if label.startswith('копится'):
+        return start, default_end
     days_match = re.search(r'ещ[её]\s+(\d+)\s+д', label)
     if days_match:
         end = datetime(

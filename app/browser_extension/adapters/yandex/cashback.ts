@@ -53,39 +53,49 @@ export function parseYandexCashbackCardText(rawText: string): ParsedYandexCardTe
   };
 }
 
+/*
+ * Yandex builds its CSS-module class names in several shapes over time:
+ * «SelectorListItem_title__a1», «SelectorListItem-module__x__title» and, since
+ * December 2026, hashed prefixes such as «ZFzzna_title». Match a class by its
+ * local part so a renamed module does not silently empty the import.
+ */
+function hasClassPart(element: Element, part: string): boolean {
+  const pattern = new RegExp(`(?:^|_)${part}(?:__[\\w-]+)?$`);
+  return [...element.classList].some((token) => pattern.test(token));
+}
+
+function findByClassPart<T extends HTMLElement>(root: ParentNode, part: string): T | null {
+  for (const element of root.querySelectorAll<T>('[class]')) {
+    if (hasClassPart(element, part)) return element;
+  }
+  return null;
+}
+
+function classPartText(root: ParentNode, part: string): string | null {
+  return findByClassPart(root, part)?.textContent?.replace(/\s+/g, ' ').trim() || null;
+}
+
 function extractFullYandexCashbackCategories(root: ParentNode): YandexCashbackCategory[] {
   const categories = new Map<string, YandexCashbackCategory>();
 
-  for (const item of root.querySelectorAll<HTMLElement>(
-    'li[class*="SelectorListItem_block"], li[class*="SelectorListItem-module__"][class*="__block"]',
-  )) {
-    const name = item
-      .querySelector<HTMLElement>('[class*="SelectorListItem_title"], [class*="SelectorListItem-module__"][class*="__title"]')
-      ?.textContent?.replace(/\s+/g, ' ')
-      .trim();
-    const percentText = item
-      .querySelector<HTMLElement>('[class*="PlusCashback_percent"], [class*="PlusCashback-module__"][class*="__percent"]')
-      ?.textContent?.trim();
+  for (const item of root.querySelectorAll<HTMLElement>('li[class]')) {
+    if (!hasClassPart(item, 'block')) continue;
+    const name = classPartText(item, 'title');
+    const percentText = classPartText(item, 'percent');
     if (!name || !percentText) continue;
 
     const parsedPercent = parseYandexPercent(percentText);
     if (parsedPercent.percent == null) continue;
 
-    const expiresInLabel =
-      item
-        .querySelector<HTMLElement>('[class*="SelectorListItem_endSlotLabel"], [class*="SelectorListItem-module__"][class*="__endSlotLabel"]')
-        ?.textContent?.replace(/\s+/g, ' ')
-        .trim() || null;
-    const description =
-      item
-        .querySelector<HTMLElement>('[class*="SelectorListItem_subtitle"], [class*="SelectorListItem-module__"][class*="__subtitle"]')
-        ?.textContent?.replace(/\s+/g, ' ')
-        .trim() || null;
+    const expiresInLabel = classPartText(item, 'endSlotLabel');
+    const description = classPartText(item, 'subtitle');
 
     const list = item.closest<HTMLUListElement>('ul');
     const group = list?.previousElementSibling?.textContent?.replace(/\s+/g, ' ').trim() || null;
     const image = item.querySelector<HTMLImageElement>('img');
-    const icon = image?.closest<HTMLElement>('[class*="CashbackIcon_listItemIcon"], [class*="CashbackIcon-module__"][class*="__listItemIcon"]');
+    let icon: HTMLElement | null = image?.parentElement ?? null;
+    while (icon && icon !== item && !hasClassPart(icon, 'listItemIcon')) icon = icon.parentElement;
+    if (icon === item) icon = null;
     const category: YandexCashbackCategory = {
       type: 'standard',
       name,

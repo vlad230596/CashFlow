@@ -37,8 +37,16 @@ class CashbackImportDatesTest(unittest.TestCase):
 
     def test_named_expiry_is_inclusive(self):
         self.assertEqual(
-            _category_period(self.generated_at, 'Копится до 15 сентября'),
+            _category_period(self.generated_at, 'до 15 сентября'),
             (datetime(2026, 8, 1), datetime(2026, 9, 16)),
+        )
+
+    def test_ozon_payout_date_does_not_extend_month(self):
+        # «Копится до …» is when Ozon pays the cashback out, not the end of
+        # the monthly categories.
+        self.assertEqual(
+            _category_period(self.generated_at, 'Копится до 11 сентября'),
+            (datetime(2026, 8, 1), datetime(2026, 9, 1)),
         )
 
     def test_explicit_selection_lock_wins(self):

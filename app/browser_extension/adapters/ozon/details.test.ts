@@ -52,6 +52,9 @@ describe('Ozon cashback cap', () => {
     expect(education.description).toContain('Тестовые учреждения');
     expect(education.description).toContain('MCC: 8299');
     expect(education.confirmed).toBe(true);
+    // «Копится до …» is the payout date, not the end of the monthly categories.
+    expect(education.expiresInLabel).toBeNull();
+    expect(education.subtitle).toBe('Копится до 11 декабря');
     // Each sheet is closed after reading.
     expect(document.querySelectorAll('[class*="bottom-sheet-main"]')).toHaveLength(0);
   });

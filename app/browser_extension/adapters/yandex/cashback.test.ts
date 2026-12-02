@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { extractYandexCashbackCategories, parseYandexCashbackCardText, parseYandexPercent } from './cashback';
 
@@ -87,5 +88,34 @@ describe('parseYandexCashbackCardText', () => {
       description: 'Не суммируется с категориями',
       expiresInLabel: 'ещё 43 дня',
     });
+  });
+});
+
+describe('extractYandexCashbackCategories hashed class names', () => {
+  // December 2026 markup: CSS-module names became hashed prefixes
+  // («ZFzzna_title», «PsKHOq_percent»). Names below are synthetic.
+  function row(name: string, percent: string, end = '') {
+    return `<li class="sLvCja_block sLvCja_cursorPointer ZFzzna_block"><div class="sLvCja_infoWrapper">` +
+      `<div class="ZFzzna_infoWrapper"><div class="kYiO3G_listItemIcon"><div><img class="_4i3WCa_image" src="https://cdn.example.test/${percent}.png"></div></div>` +
+      `<div class="ZFzzna_textWrapper"><p class="_7RNufq_block _7RNufq_body2 ZFzzna_title">${name}</p></div></div></div>` +
+      `<div class="sLvCja_infoWrapper"><div class="ZFzzna_endSlot"><label class="ZFzzna_endLabel"><div class="ZFzzna_endLabelContainer">` +
+      `<p class="_7RNufq_block"><span class="PsKHOq_cashbackValue"><span class="PsKHOq_percent">${percent}</span></span></p></div>` +
+      (end ? `<span class="_7RNufq_block _7RNufq_caption1 ZFzzna_endSlotLabel">${end}</span>` : '') +
+      `</label></div></div></li>`;
+  }
+
+  it('reads categories, percentages, expiry and groups', () => {
+    document.body.innerHTML =
+      `<div><div>Кешбэк по категориям</div><ul class="t9fWXG_block">${row('Тестовые продукты', '3%')}</ul></div>` +
+      `<div><div>Кешбэк в такси</div><ul class="t9fWXG_block">${row('Тестовое такси', '10%', 'ещё 1 день')}</ul></div>`;
+    expect(extractYandexCashbackCategories(document)).toEqual([
+      expect.objectContaining({
+        name: 'Тестовые продукты', percent: 3, percentLabel: '3%', expiresInLabel: null,
+        group: 'Кешбэк по категориям', iconUrl: 'https://cdn.example.test/3%.png',
+      }),
+      expect.objectContaining({
+        name: 'Тестовое такси', percent: 10, expiresInLabel: 'ещё 1 день', group: 'Кешбэк в такси',
+      }),
+    ]);
   });
 });
