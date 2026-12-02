@@ -5,11 +5,11 @@ paid out) as the categories' expiry, so a November import stored categories
 ending on 12 December. Ozon categories always cover one calendar month: end
 each such category on the first day of the month after it starts.
 
+A single UPDATE (no reads) so that `alembic upgrade head --sql` works too.
+
 Revision ID: 0016_ozon_category_month
 Revises: 0015_payment_mcc
 """
-
-from datetime import datetime
 
 import sqlalchemy as sa
 from alembic import op
@@ -19,35 +19,30 @@ down_revision = '0015_payment_mcc'
 branch_labels = None
 depends_on = None
 
-
-def _next_month(value):
-    if value.month == 12:
-        return datetime(value.year + 1, 1, 1)
-    return datetime(value.year, value.month + 1, 1)
+OZON_CARDS = (
+    'SELECT k.id FROM bank_card k JOIN bank b ON b.id = k.bank_id '
+    "WHERE b.bank_key = 'ozon'"
+)
 
 
 def upgrade():
-    bind = op.get_bind()
-    rows = bind.execute(sa.text(
-        'SELECT c.id, c.start_date, c.end_date FROM cashback_category c '
-        'JOIN bank_card k ON k.id = c.card_id '
-        'JOIN bank b ON b.id = k.bank_id '
-        "WHERE b.bank_key = 'ozon'"
-    )).fetchall()
-    for category_id, start_date, end_date in rows:
-        if isinstance(start_date, str):
-            start_date = datetime.fromisoformat(start_date)
-        if isinstance(end_date, str):
-            end_date = datetime.fromisoformat(end_date)
-        # Only month-long imports starting on the 1st were stretched.
-        if start_date.day != 1 or start_date.time() != datetime.min.time():
-            continue
-        month_end = _next_month(start_date)
-        if end_date > month_end:
-            bind.execute(
-                sa.text('UPDATE cashback_category SET end_date = :end WHERE id = :id'),
-                {'end': month_end, 'id': category_id},
-            )
+    if op.get_context().dialect.name == 'postgresql':
+        month_start = "date_trunc('month', start_date)"
+        month_end = f"{month_start} + interval '1 month'"
+        start = 'start_date'
+        end = 'end_date'
+    else:
+        month_start = "datetime(start_date, 'start of month')"
+        month_end = "datetime(start_date, 'start of month', '+1 month')"
+        start = 'datetime(start_date)'
+        end = 'datetime(end_date)'
+    # Only month-long imports starting at midnight on the 1st were stretched.
+    op.execute(sa.text(
+        f'UPDATE cashback_category SET end_date = {month_end} '
+        f'WHERE card_id IN ({OZON_CARDS}) '
+        f'AND {start} = {month_start} '
+        f'AND {end} > {month_end}'
+    ))
 
 
 def downgrade():
