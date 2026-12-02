@@ -331,6 +331,7 @@ class PlannedPaymentModel {
   PlannedPaymentModel copyWith({
     List<PlannedPaymentRecord>? records,
     int? cardId,
+    List<int>? reminderDays,
   }) =>
       PlannedPaymentModel(
         id: id,
@@ -345,7 +346,7 @@ class PlannedPaymentModel {
         interval: interval,
         anchorDate: anchorDate,
         nextDueDate: nextDueDate,
-        reminderDays: reminderDays,
+        reminderDays: reminderDays ?? this.reminderDays,
         isCompleted: isCompleted,
         completedAt: completedAt,
         isArchived: isArchived,

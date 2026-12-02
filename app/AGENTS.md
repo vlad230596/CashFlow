@@ -44,8 +44,12 @@ Main user flows:
   files alone; DataProvider and backend separation remain partial.
 - `lib/models/` contains plain model classes with `fromJson` factories and static `toJson` methods.
 - `lib/screens/home_screen.dart` defines the five-destination adaptive shell: Benefit, Plan, Offers, Payments («Платежи»), and More.
-- `lib/screens/payments_hub_screen.dart` switches Подписки / Регулярные / Разовые;
-  `planned_payments_screen.dart` holds the payment list, details and editor.
+- `lib/screens/payments_hub_screen.dart` is one list grouped into Подписки /
+  Регулярные / Разовые (`buildPaymentsOverview`); every current item shows its next
+  due date and a reminder button that edits `reminder_days` in place. «Добавить»
+  asks which kind; the archive toggle shows archived and paid items. Expanded
+  width puts the details beside the list. `planned_payments_screen.dart` holds
+  payment details and the editor.
   Due-date math is `lib/services/payment_schedule.dart` (mirrors
   `backend/payment_schedule.py`); dates use the Moscow business day.
 - `lib/services/reminder_notification_service.dart` schedules reminders for every
@@ -94,7 +98,8 @@ Main user flows:
 - `lib/screens/cards_screen.dart` («Карты и категории», opened from More) and
   `card_cashback_screen.dart` show what is selected per card (`services/card_cashback_overview.dart`).
   Benefit offer details pass `offerMonth(category, today)` as `initialMonth`.
-- `lib/screens/subscriptions_screen.dart` manages renewals, payments, and archive state.
+- `lib/screens/subscriptions_screen.dart` holds subscription details (renewal payments,
+  archive) and the editor.
 - `lib/screens/more_screen.dart` contains refresh, import, date, administration, session, and logout actions.
 - `lib/screens/settings/` contains CRUD screens for banks, users, and cards.
 - `lib/utils/category_info.dart` maps category names to Material icons and colors.

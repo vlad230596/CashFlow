@@ -2,7 +2,7 @@ import 'package:cashflow/models/card_model.dart';
 import 'package:cashflow/models/subscription_model.dart';
 import 'package:cashflow/providers/data_provider.dart';
 import 'package:cashflow/screens/home_screen.dart';
-import 'package:cashflow/screens/subscriptions_screen.dart';
+import 'package:cashflow/screens/payments_hub_screen.dart';
 import 'package:cashflow/theme/cashflow_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,17 +23,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shows renewal summary and chronological groups', (tester) async {
+  testWidgets('payments list shows subscription renewals in date order',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(375, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final provider = _providerWithSubscriptions();
 
-    await tester.pumpWidget(_app(provider, const SubscriptionsScreen()));
+    await tester.pumpWidget(_app(provider, const PaymentsHubScreen()));
 
-    expect(find.text('Ближайшее списание'), findsOneWidget);
-    expect(find.text('Сегодня'), findsOneWidget);
-    expect(find.text('Ближайшие 7 дней'), findsOneWidget);
+    expect(find.text('Списание сегодня'), findsOneWidget);
     expect(find.text('499 ₽'), findsWidgets);
+    expect(
+      tester.getTopLeft(find.text('Музыка')).dy,
+      lessThan(tester.getTopLeft(find.text('Облако')).dy),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -43,7 +46,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
-      _app(_providerWithSubscriptions(), const SubscriptionsScreen()),
+      _app(_providerWithSubscriptions(), const PaymentsHubScreen()),
     );
 
     expect(find.text('Следующее списание'), findsOneWidget);
