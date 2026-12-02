@@ -570,75 +570,115 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  // The needs-first plan hides what each card already has,
+                  // including categories the bank has not confirmed yet.
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<_MonthlyView>(
+                      key: const ValueKey('mobile-plan-view-switcher'),
+                      segments: const [
+                        ButtonSegment(
+                          value: _MonthlyView.categories,
+                          icon: Icon(Icons.checklist, size: 18),
+                          label: Text('Потребности'),
+                        ),
+                        ButtonSegment(
+                          value: _MonthlyView.banks,
+                          icon: Icon(Icons.account_balance_outlined, size: 18),
+                          label: Text('По банкам'),
+                        ),
+                      ],
+                      selected: {_view},
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onSelectionChanged: (selection) {
+                        setState(() => _view = selection.first);
+                      },
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
-              children: [
-                _buildMobileGuide(coveredRequired, requiredGroups.length),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildMobileFilterChip(
-                        'Обязательные',
-                        _MobileNeedFilter.required,
+          if (_view == _MonthlyView.banks)
+            Expanded(
+              child: _buildBankView(
+                context,
+                dataProvider,
+                _periodCategories(dataProvider),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+                children: [
+                  _buildMobileGuide(coveredRequired, requiredGroups.length),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildMobileFilterChip(
+                          'Обязательные',
+                          _MobileNeedFilter.required,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildMobileFilterChip(
-                        'Частые',
-                        _MobileNeedFilter.frequent,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _buildMobileFilterChip(
+                          'Частые',
+                          _MobileNeedFilter.frequent,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildMobileFilterChip(
-                        'Остальные',
-                        _MobileNeedFilter.other,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _buildMobileFilterChip(
+                          'Остальные',
+                          _MobileNeedFilter.other,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (groups.isEmpty)
-                  _buildMobileEmptyNeeds()
-                else
-                  for (var index = 0; index < groups.length; index++) ...[
-                    _buildMobileNeedCard(
-                      context,
-                      dataProvider,
-                      groups[index],
-                      expanded: !groups[index].isCovered &&
-                          groups.take(index).every((group) => group.isCovered),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (groups.isEmpty)
+                    _buildMobileEmptyNeeds()
+                  else
+                    for (var index = 0; index < groups.length; index++) ...[
+                      _buildMobileNeedCard(
+                        context,
+                        dataProvider,
+                        groups[index],
+                        expanded: !groups[index].isCovered &&
+                            groups
+                                .take(index)
+                                .every((group) => group.isCovered),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  if (allGroups.any((group) => group.isCovered)) ...[
+                    FilledButton(
+                      onPressed: () => setState(() {
+                        _mobileReviewingPlan = true;
+                      }),
+                      child: const Text('Проверить план'),
                     ),
                     const SizedBox(height: 8),
                   ],
-                if (allGroups.any((group) => group.isCovered)) ...[
-                  FilledButton(
-                    onPressed: () => setState(() {
-                      _mobileReviewingPlan = true;
-                    }),
-                    child: const Text('Проверить план'),
+                  OutlinedButton(
+                    onPressed: dataProvider.cards.isEmpty
+                        ? null
+                        : () => _showAddCategoriesDialog(
+                              context,
+                              dataProvider.cards.first.id!,
+                            ),
+                    child: const Text('Добавить потребность'),
                   ),
-                  const SizedBox(height: 8),
                 ],
-                OutlinedButton(
-                  onPressed: dataProvider.cards.isEmpty
-                      ? null
-                      : () => _showAddCategoriesDialog(
-                            context,
-                            dataProvider.cards.first.id!,
-                          ),
-                  child: const Text('Добавить потребность'),
-                ),
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -2261,7 +2301,8 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
         offersByNeedKey.putIfAbsent(key, () => []).add(offer);
       }
     }
-    final entries = <({CardModel card, List<CashbackCategoryModel> categories})>[];
+    final entries =
+        <({CardModel card, List<CashbackCategoryModel> categories})>[];
     for (final card in dataProvider.cards) {
       final cardId = card.id;
       final categories = cardId == null
@@ -2321,8 +2362,8 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
             columns[target].add(const SizedBox(height: spacing));
           }
           columns[target].add(buildEntry(entry));
-          heights[target] += _estimatedBankCardHeight(entry.categories) +
-              spacing;
+          heights[target] +=
+              _estimatedBankCardHeight(entry.categories) + spacing;
         }
         return SingleChildScrollView(
           padding: const EdgeInsets.all(spacing),

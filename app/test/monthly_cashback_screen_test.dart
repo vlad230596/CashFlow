@@ -74,6 +74,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a phone can switch to «По банкам» and see unconfirmed offers',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final start = DateTime(DateTime.now().year, DateTime.now().month);
+    final provider = DataProvider(mccCacheStore: isolatedMccCache())
+      ..banks = [BankModel(id: 1, name: 'Банк', description: '')]
+      ..users = [UserModel(id: 1, name: 'Анна')]
+      ..cards = [CardModel(id: 1, bankId: 1, userId: 1, lastFourDigits: '4321')]
+      ..cashbackCategories = [
+        CashbackCategoryModel(
+          id: 1,
+          name: 'Тестовые аптеки',
+          startDate: start,
+          endDate: DateTime(start.year, start.month + 1),
+          isSelected: false,
+          isBankConfirmed: false,
+          cashbackPercent: 5,
+          cardId: 1,
+        ),
+      ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: provider,
+      child: const MaterialApp(home: Scaffold(body: MonthlyCashbackScreen())),
+    ));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('plan-bank-card-1')), findsNothing);
+
+    await tester.tap(find.text('По банкам'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-bank-card-1')), findsOneWidget);
+    expect(find.text('Тестовые аптеки'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mobile plan follows the manual needs-first layout',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
