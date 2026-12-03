@@ -4,6 +4,7 @@ import '../../models/user_model.dart';
 import '../../providers/data_provider.dart';
 import '../../services/cashback_import_launcher.dart';
 import '../../services/cashback_import_session.dart';
+import 'import_progress_dialog.dart';
 
 typedef CashbackFilePicker = Future<CashbackImportFile?> Function();
 typedef CashbackDocumentImporter = Future<CashbackImportResult> Function(
@@ -51,11 +52,19 @@ Future<CashbackImportResult?> importCashbackJsonFile(
   final ownerId =
       userId ?? owner?.id ?? await _selectImportUser(context, provider);
   if (ownerId == null || !context.mounted) return null;
-  final result = await (importer ?? _importDocument)(
-    provider,
-    file.contents,
-    ownerId,
-  );
+  final CashbackImportResult result;
+  if (importer != null) {
+    result = await importer(provider, file.contents, ownerId);
+  } else {
+    result = await _importWithProgress(
+      context,
+      provider,
+      file.contents,
+      ownerId,
+      ownerName: owner?.name ??
+          provider.users.where((user) => user.id == ownerId).firstOrNull?.name,
+    );
+  }
   messenger.showSnackBar(
     SnackBar(
       content: Text(
@@ -71,12 +80,44 @@ Future<CashbackImportResult?> importCashbackJsonFile(
   return result;
 }
 
-Future<CashbackImportResult> _importDocument(
+/// Runs the import behind [ImportProgressDialog]: the dialog follows each
+/// stage and stays open with the summary after success; on a failure it
+/// closes and the error goes to the caller as before.
+Future<CashbackImportResult> _importWithProgress(
+  BuildContext context,
   DataProvider provider,
   String contents,
-  int userId,
-) =>
-    provider.importCashbackDocument(contents, userId);
+  int userId, {
+  String? ownerName,
+}) async {
+  final progress = ValueNotifier(const ImportProgress());
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final dialog = showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => ImportProgressDialog(progress: progress, ownerName: ownerName),
+  );
+  try {
+    final result = await provider.importCashbackDocument(
+      contents,
+      userId,
+      onStage: (stage, soFar) =>
+          progress.value = ImportProgress(stage: stage, result: soFar),
+    );
+    progress.value = ImportProgress(
+      stage: ImportStage.refresh,
+      result: result,
+      finished: true,
+    );
+    dialog.whenComplete(progress.dispose);
+    return result;
+  } catch (_) {
+    if (navigator.mounted) navigator.pop();
+    await dialog;
+    progress.dispose();
+    rethrow;
+  }
+}
 
 Future<UserModel?> _rememberedOwner(DataProvider provider) async {
   final profile = await CashbackImportSession.lastProfile();

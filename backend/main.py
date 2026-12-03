@@ -4940,6 +4940,32 @@ def _resolve_import_card(bank_id, user_id, explicit_card_ids):
     return cards[0], None
 
 
+def _import_change_fields(category, was_confirmed):
+    return {
+        'confirmed': bool(was_confirmed if was_confirmed is not None else category.is_bank_confirmed),
+        'values': (
+            category.cashback_percent,
+            category.end_date,
+            bool(category.is_selected),
+            category.description,
+            category.max_cashback_amount,
+            category.min_purchase_amount,
+        ),
+    }
+
+
+def _import_change_status(before, category):
+    """What one import did to a category, for the import summary."""
+    if before is None:
+        return 'added'
+    if category.is_bank_confirmed and not before['confirmed']:
+        return 'confirmed'
+    after = _import_change_fields(category, category.is_bank_confirmed)
+    if after['values'] != before['values'] or after['confirmed'] != before['confirmed']:
+        return 'changed'
+    return 'unchanged'
+
+
 def _selection_is_locked(bank_result, categories):
     selection = bank_result.get('selection') or {}
     explicit_value = selection.get('isLocked')
@@ -5073,7 +5099,10 @@ def import_cashback():
     created = 0
     updated = 0
     skipped = []
+    skipped_categories = []
+    category_changes = []
     imported_banks = []
+    name_limit = CashbackCategory.__table__.c.name.type.length
 
     try:
         for bank_result in document['banks']:
@@ -5100,16 +5129,30 @@ def import_cashback():
             selected_standard_count = 0
             # A fresh successful snapshot supersedes previous bank evidence,
             # including categories absent from the new result.
+            # Remembered before the reset so a still-confirmed category is not
+            # reported as newly confirmed.
+            confirmed_before = {}
             for existing in CashbackCategory.query.filter(
                 CashbackCategory.card_id == card.id,
                 CashbackCategory.start_date <= generated_at,
                 CashbackCategory.end_date > generated_at,
             ):
+                confirmed_before[existing.id] = bool(existing.is_bank_confirmed)
                 existing.is_bank_confirmed = False
             for imported in categories:
                 name = fold_latin_lookalikes(str(imported.get('name') or '').strip())
                 percent = imported.get('percent')
                 if not name or not isinstance(percent, (int, float)):
+                    continue
+                # A name the column cannot hold is a parsing mistake on the
+                # bank page (a title glued to its description). Leave it out
+                # and report it instead of failing the whole import.
+                if len(name) > name_limit:
+                    skipped_categories.append({
+                        'bank_id': bank_id,
+                        'name': name,
+                        'reason': f'Name is longer than {name_limit} characters',
+                    })
                     continue
 
                 category_type = _normalize_import_category_type(imported.get('type'))
@@ -5118,6 +5161,7 @@ def import_cashback():
                     imported.get('expiresInLabel'),
                 )
                 category = _find_imported_category(card.id, name, start_date, category_type)
+                before = None
                 if category is None:
                     category = CashbackCategory(
                         card_id=card.id,
@@ -5129,6 +5173,7 @@ def import_cashback():
                     created += 1
                 else:
                     updated += 1
+                    before = _import_change_fields(category, confirmed_before.get(category.id))
 
                 category.end_date = end_date
                 category.cashback_percent = float(percent)
@@ -5153,6 +5198,11 @@ def import_cashback():
                 if category.is_selected and category_type == 'standard':
                     selected_standard_count += 1
                 bank_count += 1
+                category_changes.append({
+                    'bank_id': bank_id,
+                    'name': name,
+                    'status': _import_change_status(before, category),
+                })
 
             if not isinstance(max_selectable, int) and selected_standard_count > (
                 card.max_cashback_categories or 0
@@ -5176,6 +5226,8 @@ def import_cashback():
         'updated': updated,
         'imported_banks': imported_banks,
         'skipped': skipped,
+        'skipped_categories': skipped_categories,
+        'category_changes': category_changes,
     })
 
 

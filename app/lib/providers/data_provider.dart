@@ -2405,8 +2405,9 @@ class DataProvider with ChangeNotifier {
 
   Future<CashbackImportResult> importCashbackDocument(
     String contents,
-    int userId,
-  ) =>
+    int userId, {
+    void Function(ImportStage stage, CashbackImportResult? soFar)? onStage,
+  }) =>
       ImportCoordinator(
         post: (path, body) => _client.post(_apiUri(path),
             headers: {'Content-Type': 'application/json'},
@@ -2415,7 +2416,7 @@ class DataProvider with ChangeNotifier {
           _invalidateMccBindings();
           return fetchAllData();
         },
-      ).run(contents, userId);
+      ).run(contents, userId, onStage: onStage);
 
   Future<void> updateCashbackCategory(
     CashbackCategoryModel category,

@@ -55,6 +55,25 @@ void main() {
       await body.close();
     });
 
+    test('waits longer for a bulk import than for an ordinary request',
+        () async {
+      final client = TimeoutClient(
+        MockClient((request) async {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+          return http.Response('{}', 200);
+        }),
+        responseTimeout: const Duration(milliseconds: 30),
+        slowResponseTimeout: const Duration(seconds: 5),
+      );
+      final imported = await client.post(
+          Uri.parse('https://cashflow.test/api/partner-offers/import'),
+          body: '{}');
+      expect(imported.statusCode, 200);
+      await expectLater(
+          client.post(Uri.parse('https://cashflow.test/api/cards'), body: '{}'),
+          throwsA(isA<TimeoutException>()));
+    });
+
     test('passes a normal response through', () async {
       final client =
           TimeoutClient(MockClient((_) async => http.Response('ok', 200)));
