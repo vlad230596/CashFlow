@@ -4942,7 +4942,9 @@ def _resolve_import_card(bank_id, user_id, explicit_card_ids):
 
 def _import_change_fields(category, was_confirmed):
     return {
-        'confirmed': bool(was_confirmed if was_confirmed is not None else category.is_bank_confirmed),
+        'confirmed': bool(
+            was_confirmed if was_confirmed is not None else category.is_bank_confirmed
+        ),
         'values': (
             category.cashback_percent,
             category.end_date,

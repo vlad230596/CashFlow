@@ -3,7 +3,17 @@ from datetime import datetime, timezone
 import pytest
 
 import main as main_module
-from main import AuthUser, Bank, BankCard, CardUser, CashbackCategory, _hash_password, _utc_now, app, db
+from main import (
+    AuthUser,
+    Bank,
+    BankCard,
+    CardUser,
+    CashbackCategory,
+    _hash_password,
+    _utc_now,
+    app,
+    db,
+)
 
 
 @pytest.fixture()

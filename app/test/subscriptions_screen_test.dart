@@ -72,7 +72,9 @@ DataProvider _providerWithSubscriptions() {
   provider.cards = [
     CardModel(id: 3, lastFourDigits: '1234'),
   ];
-  final today = DateTime.now();
+  // The screen counts days in the business timezone (Moscow); a runner in UTC
+  // near midnight is a day behind, so the test takes «today» from the same clock.
+  final today = provider.businessToday;
   provider.subscriptions = [
     SubscriptionModel(
       id: 1,
