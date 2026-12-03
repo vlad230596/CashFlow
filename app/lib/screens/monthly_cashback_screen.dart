@@ -2238,6 +2238,20 @@ class _MonthlyCashbackScreenState extends State<MonthlyCashbackScreen> {
   ) {
     final disabled = category.isSelectionLocked || category.isTaskBonus;
     final rejected = _rejectedCategoryIds.contains(category.id);
+    // A category the bank confirmed is no longer a plan decision: it shows a
+    // single «verified» mark and no exclude cross, so a row without the cross
+    // is one already chosen in the bank, not just a goal.
+    if (category.isSelected && category.isBankConfirmed) {
+      return const SizedBox(
+        key: ValueKey('bank-confirmed-mark'),
+        width: 64,
+        height: 36,
+        child: Tooltip(
+          message: 'Подтверждено банком',
+          child: Icon(Icons.verified, color: Colors.green, size: 22),
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

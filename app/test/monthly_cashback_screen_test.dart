@@ -74,6 +74,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a bank-confirmed category has no exclude cross, a goal keeps it',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final start = DateTime(DateTime.now().year, DateTime.now().month);
+    CashbackCategoryModel category(int id, String name, bool confirmed) =>
+        CashbackCategoryModel(
+          id: id,
+          name: name,
+          startDate: start,
+          endDate: DateTime(start.year, start.month + 1),
+          isSelected: true,
+          isBankConfirmed: confirmed,
+          cashbackPercent: 5,
+          cardId: 1,
+        );
+    final provider = DataProvider(mccCacheStore: isolatedMccCache())
+      ..banks = [BankModel(id: 1, name: 'Банк', description: '')]
+      ..users = [UserModel(id: 1, name: 'Анна')]
+      ..cards = [CardModel(id: 1, bankId: 1, userId: 1, lastFourDigits: '4321')]
+      ..cashbackCategories = [
+        category(1, 'Тестовые аптеки', true),
+        category(2, 'Тестовые книги', false),
+      ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: provider,
+      child: const MaterialApp(home: Scaffold(body: MonthlyCashbackScreen())),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('По банкам'));
+    await tester.pumpAndSettle();
+
+    // Only the goal still offers «Исключить»; the confirmed one shows a mark.
+    expect(find.byTooltip('Исключить'), findsOneWidget);
+    expect(find.byKey(const ValueKey('bank-confirmed-mark')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a phone can switch to «По банкам» and see unconfirmed offers',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
