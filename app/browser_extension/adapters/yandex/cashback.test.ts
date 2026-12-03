@@ -119,3 +119,27 @@ describe('extractYandexCashbackCategories hashed class names', () => {
     ]);
   });
 });
+
+describe('Yandex selector titles', () => {
+  it('keeps only the title when the description sits inside the title element', () => {
+    document.body.innerHTML = `
+      <div data-testid="selector-page-list-item">
+        <span class="ListItem_title__abc">5% Яндекс Такси<span class="ListItem_descriptionSecondary__x">За поездки в тарифах «Комфорт», «Комфорт+» и Ultima</span></span>
+        <input type="checkbox">
+      </div>`;
+    const names = extractYandexCashbackCategories(document).map((category) => category.name);
+    expect(names).toEqual(['Яндекс Такси']);
+  });
+});
+
+describe('Yandex selector lines in a background tab', () => {
+  it('does not glue the title to its description when innerText has no line breaks', () => {
+    document.body.innerHTML = `
+      <div data-testid="selector-page-list-item"><div><span>5%</span><span>Кинопоиск</span></div><div>Билеты в приложении или на сайте</div><input type="checkbox"></div>`;
+    const item = document.querySelector<HTMLElement>('[data-testid="selector-page-list-item"]')!;
+    // A page that is not laid out reports textContent as innerText.
+    Object.defineProperty(item, 'innerText', { get: () => item.textContent ?? '' });
+    const [category] = extractYandexCashbackCategories(document);
+    expect(category).toMatchObject({ name: 'Кинопоиск', description: 'Билеты в приложении или на сайте' });
+  });
+});

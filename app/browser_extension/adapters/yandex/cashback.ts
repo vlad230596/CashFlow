@@ -117,19 +117,55 @@ function extractFullYandexCashbackCategories(root: ParentNode): YandexCashbackCa
   return [...categories.values()];
 }
 
+/**
+ * The title element can hold the description as a child; its textContent then
+ * glues them without a space («5% Яндекс ТаксиЗа поездки…»), which made a
+ * second, over-long category next to the right one. Only the title's own text
+ * is kept.
+ */
+function ownTitleText(title: HTMLElement | null): string | null {
+  if (!title) return null;
+  let text = title.textContent ?? '';
+  for (const nested of title.querySelectorAll?.('[class*="ListItem_description"], [class*="ListItem_subtitle"]') ?? []) {
+    const inner = nested.textContent ?? '';
+    if (inner) text = text.replace(inner, ' ');
+  }
+  return text.replace(/\s+/g, ' ').trim() || null;
+}
+
+/**
+ * Visible lines of a list item. In a background tab the page is not laid out
+ * and innerText degrades to textContent, gluing «5% Яндекс Такси» to «За
+ * поездки…» on one line; separate text nodes keep the lines apart.
+ */
+function itemLines(item: HTMLElement): string[] {
+  const normalize = (line: string) => line.replace(/\s+/g, ' ').trim();
+  const fromText = (item.innerText ?? '').split(/\n+/).map(normalize).filter(Boolean);
+  if (fromText.length > 1 || typeof document === 'undefined' || !document.createTreeWalker) return fromText;
+  const nodes: string[] = [];
+  const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const line = normalize(walker.currentNode.textContent ?? '');
+    if (line) nodes.push(line);
+  }
+  // «5%» and «Яндекс Такси» may be separate nodes of one title line.
+  const merged: string[] = [];
+  for (const line of nodes) {
+    const previous = merged.at(-1);
+    if (previous && /^[−-]?\d+(?:[.,]\d+)?\s*%$/.test(previous)) merged[merged.length - 1] = `${previous} ${line}`;
+    else merged.push(line);
+  }
+  return merged.length > 1 ? merged : fromText;
+}
+
 function extractYandexSelectorCategories(root: ParentNode): YandexCashbackCategory[] {
   const categories = new Map<string, YandexCashbackCategory>();
 
   for (const item of root.querySelectorAll<HTMLElement>(
     '[data-testid="selector-page-list-item"], [data-test-id="selector-page-list-item"]',
   )) {
-    const lines = item.innerText
-      .split(/\n+/)
-      .map((line) => line.replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
-    const title = item
-      .querySelector<HTMLElement>('[class*="ListItem_title__"]')
-      ?.textContent?.replace(/\s+/g, ' ').trim()
+    const lines = itemLines(item);
+    const title = ownTitleText(item.querySelector<HTMLElement>('[class*="ListItem_title__"]'))
       ?? lines.find((line) => /^[−-]?\d+(?:[.,]\d+)?\s*%\s+\S/.test(line));
     const match = title?.match(/^([−-]?\d+(?:[.,]\d+)?)\s*%\s+(.+?)$/);
     if (!match) continue;

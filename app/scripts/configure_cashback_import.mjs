@@ -32,7 +32,7 @@ const expression = `(async () => {
     tbank: { url: 'https://www.tbank.ru/mybank/bonuses/', matches: ['/mybank/bonuses'], hosts: ['www.tbank.ru', 'id.tbank.ru'] },
     yandex: { url: 'https://sp.yandex.ru/cashback?utm_source=cashflow&utm_medium=extension&retRoute=internal', matches: ['/cashback?', '/cashback/current'], hosts: ['sp.yandex.ru', 'bank.yandex.ru'] },
     alfa: { url: 'https://web.alfabank.ru/marketplace/?loyaltyType=104', matches: ['/marketplace/'], hosts: ['web.alfabank.ru', 'private.auth.alfabank.ru'] },
-    sber: { url: 'https://online.sberbank.ru/CSAFront/index.do#/app/loyalty/main/categories/select', matches: ['/loyalty/main/categories', '/CSAFront/index.do#/app/loyalty'], hosts: ['online.sberbank.ru'] },
+    sber: { url: 'https://online.sberbank.ru/app/loyalty/main/categories/select', matches: ['/loyalty/main/categories', '/app/loyalty', '/CSAFront/index.do#/app/loyalty'], hosts: ['online.sberbank.ru'] },
     ozon: { url: 'https://finance.ozon.ru/lk/favorite-categories-v3?type=current&fromHome=true', matches: ['/lk/favorite-categories', '/lk/cashback', '/lk/bonus'], hosts: ['finance.ozon.ru'] },
     vtb: { url: 'https://online.sbpvtb.ru/home', matches: ['/bonus/categories', '/bonus', '/home'], hosts: ['online.sbpvtb.ru'] },
   })};

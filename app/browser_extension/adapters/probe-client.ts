@@ -53,7 +53,60 @@ export async function openMissingCollectPages(
   options: BackgroundPageOptions = BACKGROUND_PAGE_OPTIONS,
 ): Promise<OpenedPage[]> {
   const missing = (bank.collectPages ?? [])
-    .filter((page) => !tabs.some((tab) => tab.url?.includes(page.match)));
+    .filter((page) => !tabs.some((tab) => pageMatches(page, tab.url)));
+  return openBackgroundPages(missing, options);
+}
+
+/** Whether [url] shows [page]; see `CollectPage.exactPath`. */
+export function pageMatches(page: CollectPage, url: string | undefined): boolean {
+  if (!url) return false;
+  if (!page.exactPath) return url.includes(page.match);
+  try {
+    return new URL(url).pathname.replace(/\/+$/, '') === page.match.replace(/\/+$/, '');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Makes the bank's saved-categories page current for a clicked collection:
+ * an open tab showing it is reloaded (its list may predate the save), and
+ * otherwise the page is opened in a background tab that the caller closes.
+ * Pages already opened for the collection are left as they are.
+ */
+export async function refreshConfirmationPage(
+  bank: BankDefinition,
+  tabs: Tab[],
+  alreadyOpened: OpenedPage[],
+  options: BackgroundPageOptions = BACKGROUND_PAGE_OPTIONS,
+): Promise<OpenedPage[]> {
+  const page = bank.confirmationPage;
+  if (!page || alreadyOpened.some((entry) => entry.page.url === page.url)) return [];
+  const showing = tabs.filter((tab) => tab.id != null && pageMatches(page, tab.url));
+  if (!showing.length) return openBackgroundPages([page], options);
+  const deadline = Date.now() + options.loadTimeoutMs;
+  for (const tab of showing) {
+    try {
+      await browser.tabs.reload(tab.id!);
+    } catch {
+      continue;
+    }
+    // The reload starts asynchronously: give the tab a moment to leave
+    // «complete» before waiting for it to return there.
+    await sleep(Math.min(300, options.loadTimeoutMs));
+    for (;;) {
+      const current = await browser.tabs.get(tab.id!).catch(() => null) as Tab | null;
+      if (!current || current.status === 'complete' || Date.now() >= deadline) break;
+      await sleep(options.pollMs);
+    }
+  }
+  return [];
+}
+
+async function openBackgroundPages(
+  missing: CollectPage[],
+  options: BackgroundPageOptions,
+): Promise<OpenedPage[]> {
   const opened: OpenedPage[] = [];
   for (const page of missing) {
     try {
@@ -228,6 +281,7 @@ export async function probeBank(
   const bank = findBank(bankId);
   let tabs = (await browser.tabs.query({ url: bank.tabPatterns })) as Tab[];
   const opened = mode === 'thorough' ? await openMissingCollectPages(bank, tabs, backgroundOptions) : [];
+  if (mode === 'thorough') opened.push(...await refreshConfirmationPage(bank, tabs, opened, backgroundOptions));
   const openedIds = opened.flatMap((entry) => entry.id != null ? [entry.id] : []);
   try {
     if (openedIds.length) tabs = (await browser.tabs.query({ url: bank.tabPatterns })) as Tab[];
@@ -367,9 +421,19 @@ async function probeBankTabs(
   const pageProbes = bank.collectPages
     ? probes.filter((probe) => bank.collectPages!.some((page) => probe.url.includes(page.match)) && probe.categories.length)
     : [];
-  const response = pageProbes.length > 1
+  const best = pageProbes.length > 1
     ? mergeBankProbes(pageProbes, bank.preferredUrlParts)
     : bestProbe(probes, bank.preferredUrlParts);
+  // The saved-categories page knows what the bank confirmed; the selection
+  // page next to it may hold more options. Both are kept, confirmed copies win.
+  const confirmationPage = bank.confirmationPage;
+  const confirmations = confirmationPage && !bank.collectPages
+    ? probes.filter((probe) => pageMatches(confirmationPage, probe.url) &&
+      probe.categories.some((category) => category.confirmed === true))
+    : [];
+  const response = confirmations.length && best
+    ? mergeBankProbes([...new Set([best, ...confirmations])], bank.preferredUrlParts)
+    : best;
 
   if (!response) {
     if (tabs.some(isAuthenticationTab)) {

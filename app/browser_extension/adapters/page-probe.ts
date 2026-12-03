@@ -90,11 +90,16 @@ export function detectAuthenticationStatus(
   const loginUrl =
     /\/login|\/signin|passport\.yandex|private\.auth\.alfabank|\/passport\/|\/csafront\/index\.do(?:#\/?)?$/.test(lowerUrl) ||
     (bankId === 'ozon' && lowerUrl.includes('/apps/auth'));
+  // Sber keeps «Вход - СберБанк Онлайн» as the title of every page of its
+  // signed-in app, so a login word in the title alone proves nothing: it
+  // counts only next to a credential field.
+  const credentialField = Boolean(
+    root.querySelector('input[type="password"], input[type="tel"]'),
+  );
   const loginPage =
     loginUrl ||
-    /вход|авторизация/i.test(document.title) ||
-    (/войти|вход в/.test(text) &&
-      Boolean(root.querySelector('input[type="password"], input[type="tel"]')));
+    ((/вход|авторизация/i.test(document.title) || /войти|вход в/.test(text)) &&
+      credentialField);
 
   return loginPage ? 'authentication_required' : 'unknown';
 }

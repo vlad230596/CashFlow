@@ -6,6 +6,11 @@ export type CollectPage = {
   match: string;
   /** Russian name shown in the side panel next to the page's problems. */
   label: string;
+  /**
+   * Match the URL path exactly instead of by fragment, for a page whose path
+   * is a prefix of another one (Sber's saved list vs. its selection page).
+   */
+  exactPath?: boolean;
 };
 
 export type BankDefinition = {
@@ -20,6 +25,14 @@ export type BankDefinition = {
    * again, so the user's own tab is never navigated. Results are merged.
    */
   collectPages?: CollectPage[];
+  /**
+   * Where the bank shows the categories saved for the month. After the owner
+   * saves a choice the tab stays on the selection page, which does not show
+   * the bank's confirmation, so «Проверить подтверждение в банках» (a clicked
+   * collection) reloads this page, or opens it in a background tab and closes
+   * it again. Never a selection page.
+   */
+  confirmationPage?: CollectPage;
 };
 
 export const BANKS: BankDefinition[] = [
@@ -29,6 +42,12 @@ export const BANKS: BankDefinition[] = [
     startUrl: 'https://www.tbank.ru/mybank/bonuses/',
     tabPatterns: ['https://www.tbank.ru/*', 'https://id.tbank.ru/*'],
     preferredUrlParts: ['/mybank/bonuses'],
+    confirmationPage: {
+      url: 'https://www.tbank.ru/mybank/bonuses/',
+      match: '/mybank/bonuses',
+      exactPath: true,
+      label: 'Бонусы',
+    },
   },
   {
     id: 'yandex',
@@ -49,9 +68,15 @@ export const BANKS: BankDefinition[] = [
     id: 'sber',
     name: 'СберБанк',
     startUrl:
-      'https://online.sberbank.ru/CSAFront/index.do#/app/loyalty/main/categories/select',
+      'https://online.sberbank.ru/app/loyalty/main/categories/select',
     tabPatterns: ['https://online.sberbank.ru/*'],
     preferredUrlParts: ['/loyalty/main/categories/select', '/loyalty/main/categories'],
+    confirmationPage: {
+      url: 'https://online.sberbank.ru/app/loyalty/main/categories',
+      match: '/app/loyalty/main/categories',
+      exactPath: true,
+      label: 'Мои категории',
+    },
   },
   {
     id: 'ozon',
@@ -69,6 +94,7 @@ export const BANKS: BankDefinition[] = [
         label: 'Выбор категорий',
       },
     ],
+    confirmationPage: { url: 'https://finance.ozon.ru/lk/cashback', match: '/lk/cashback', label: 'Кешбэк месяца' },
   },
   {
     id: 'vtb',
@@ -76,6 +102,12 @@ export const BANKS: BankDefinition[] = [
     startUrl: 'https://online.sbpvtb.ru/home',
     tabPatterns: ['https://online.sbpvtb.ru/*'],
     preferredUrlParts: ['/bonus/categories', '/bonus', '/home'],
+    confirmationPage: {
+      url: 'https://online.sbpvtb.ru/bonus/categories/months',
+      match: '/bonus/categories/months',
+      exactPath: true,
+      label: 'Категории месяца',
+    },
   },
 ];
 

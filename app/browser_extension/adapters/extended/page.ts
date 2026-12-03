@@ -2,9 +2,14 @@ import type { BankId } from '../types';
 import { clean, moneyFrom, percentFrom } from './core';
 import type { OfferDetail, OfferPreview } from './types';
 
+/** First token of data-qa-type; T-Bank appends extra tokens such as "click-area". */
+export function qaType(element: Element): string {
+  return (element.getAttribute('data-qa-type') || '').trim().split(/\s+/)[0] || '';
+}
+
 export function tbankSectionButtons(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('[data-qa-type^="desktop-bonuses-all-categories-category-"]')]
-    .filter(button => /^desktop-bonuses-all-categories-category-[a-z0-9_]+$/i.test(button.getAttribute('data-qa-type') || ''));
+    .filter(button => /^desktop-bonuses-all-categories-category-[a-z0-9_]+$/i.test(qaType(button)));
 }
 
 // Sber's modern routes are client-side: reloading a deep link returns to home.
@@ -28,7 +33,9 @@ export async function navigateSberOfferPage(url: string): Promise<boolean> {
       if (anchor) anchor.click();
       else [...document.querySelectorAll<HTMLElement>('main button')]
         .find(b => text(b) === 'Показать ещё')?.click();
-    } else if (current.pathname.endsWith('/main')) {
+    } else if (current.pathname.replace(/\/$/, '') === '/app/loyalty/main') {
+      // Only the loyalty home: the bank's general home `/app/main` also ends
+      // with `/main` but has no loyalty buttons and is left via its link below.
       const button = [...document.querySelectorAll<HTMLElement>('main button')]
         .find(b => list === 'partners' ? b.innerText.includes('Магазины и сервисы') : b.getAttribute('aria-label') === 'Акции');
       button?.click();
@@ -104,10 +111,15 @@ function preview(bankId: BankId, input: Partial<OfferPreview> & Pick<OfferPrevie
 }
 
 function yandexPreviews(): OfferPreview[] {
-  const grid = [...document.querySelectorAll<HTMLElement>('div')].find((element) =>
-    element.className?.includes?.('grid-cols-2') && element.querySelectorAll(':scope > div.w-full').length > 10);
-  if (!grid) return [];
-  return [...grid.children].flatMap((card) => {
+  // The partner list may be short (5 merchants on 2026-12-03), so cards are
+  // found by their test id rather than by the size of a grid.
+  let cards = [...document.querySelectorAll<HTMLElement>('[data-testid="merchant-card"]')];
+  if (!cards.length) {
+    const grid = [...document.querySelectorAll<HTMLElement>('div')].find((element) =>
+      element.className?.includes?.('grid-cols-2') && element.querySelectorAll(':scope > div.w-full').length > 10);
+    cards = grid ? [...grid.children] as HTMLElement[] : [];
+  }
+  return cards.flatMap((card) => {
     const paragraphs = [...card.querySelectorAll('p')].map(text);
     const name = paragraphs[0];
     const rateLabel = rate(text(card));
@@ -160,7 +172,7 @@ function sberPreviews(): OfferPreview[] {
 
 function tbankPreviews(): OfferPreview[] {
   return [...document.querySelectorAll<HTMLElement>('[data-qa-type^="desktop-bonuses-category-list-offer-"]')]
-    .filter((card) => /^desktop-bonuses-category-list-offer-\d+$/.test(card.getAttribute('data-qa-type') || ''))
+    .filter((card) => /^desktop-bonuses-category-list-offer-\d+$/.test(qaType(card)))
     .flatMap((card) => {
       const label = text(card);
       if (!label) return [];
@@ -172,7 +184,7 @@ function tbankPreviews(): OfferPreview[] {
         expirationLabel: text(card.querySelector('[class*="expiration"]')),
         detailUrl: anchor?.href || null,
         iconUrl: image(card.querySelector('img')),
-        group: text(document.querySelector('[data-qa-type="desktop-bonuses-category-list"] h1')),
+        group: text(document.querySelector('[data-qa-type~="desktop-bonuses-category-list"] h1')),
       })];
     });
 }
@@ -336,33 +348,46 @@ async function sberDetail(item: OfferPreview): Promise<OfferDetail> {
 }
 
 async function ozonDetail(item: OfferPreview): Promise<OfferDetail> {
-    const root = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="promotion-container"] [data-testid="hero-block-description"]')
+    // Since 2026-12 the page is `redesign-promotion-page`: steps are
+    // `benefit-condition` items, terms are in `condition-section` and the
+    // partner text in `about-partner-section`. The older hero layout is kept.
+    const root = await waitFor(() => document.querySelector<HTMLElement>(
+      '[data-testid="promotion-container"] [data-testid="hero-block-description"], '
+      + '[data-testid="promotion-container"] [data-testid="redesign-promotion-page"] [data-testid="condition-section"], '
+      + '[data-testid="promotion-container"] [data-testid="redesign-promotion-page"] [data-testid="benefit-condition"]')
       ?.closest<HTMLElement>('[data-testid="promotion-container"]'), 'условия Ozon');
     const content = root.querySelector<HTMLElement>(':scope > .content');
     const recommendations = root.querySelector<HTMLElement>('[data-testid="same-promotions-section"]');
     const recommendationUrls = new Set([...recommendations?.querySelectorAll<HTMLAnchorElement>('a[href]') || []]
       .map((anchor) => anchor.href));
     const all = content?.innerText.split(recommendations?.innerText || '\u0000')[0]?.trim() || root.innerText;
+    const benefitSteps = [...root.querySelectorAll<HTMLElement>('[data-testid="benefit-condition"]')]
+      .map(text).filter((x): x is string => !!x);
+    const terms = text(root.querySelector('[data-testid="condition-section"]'));
+    const about = root.querySelector('[data-testid="about-partner-section"]');
     return {
-      description: text(root.querySelector('[data-testid="about-section"]')),
-      conditions: all, steps: [text(root.querySelector('[data-testid="how-to-section"]'))].filter((x): x is string => !!x),
+      description: text(root.querySelector('[data-testid="about-section"]'))
+        || text(about?.querySelector('[data-testid="description"]') ?? null) || text(about),
+      conditions: terms || all,
+      steps: benefitSteps.length ? benefitSteps
+        : [text(root.querySelector('[data-testid="how-to-section"]'))].filter((x): x is string => !!x),
       links: links(root).filter((link) => !recommendationUrls.has(link.url)),
       maxCashbackAmount: null, minPurchaseAmount: null,
     };
 }
 
 async function tbankDetail(item: OfferPreview): Promise<OfferDetail> {
-    const root = await waitFor(() => document.querySelector<HTMLElement>('[data-qa-type="desktop-bonuses-offer"]'), 'условия Т-Банка');
+    const root = await waitFor(() => document.querySelector<HTMLElement>('[data-qa-type~="desktop-bonuses-offer"]'), 'условия Т-Банка');
     const steps = [...root.querySelectorAll<HTMLElement>('[data-qa-type^="desktop-bonuses-offer-steps__step-"], [data-qa-type^="desktop-bonuses-receipt-steps__step"]')]
       .map(text).filter((x): x is string => !!x);
     const conditions = [
-      text(root.querySelector('[data-qa-type="desktop-bonuses-offer-card"]')),
-      text(root.querySelector('[data-qa-type="desktop-bonuses-offer-expiration"]')),
+      text(root.querySelector('[data-qa-type~="desktop-bonuses-offer-card"]')),
+      text(root.querySelector('[data-qa-type~="desktop-bonuses-offer-expiration"]')),
       text(root.querySelector('[data-qa-type*="other-conditions"]')),
     ].filter(Boolean).join('\n\n') || text(root);
     return { description: [
-      text(root.querySelector('[data-qa-type="desktop-bonuses-partner-info-description"]')),
-      text(root.querySelector('[data-qa-type="desktop-bonuses-offer-product-info-skeleton-description"]')),
+      text(root.querySelector('[data-qa-type~="desktop-bonuses-partner-info-description"]')),
+      text(root.querySelector('[data-qa-type~="desktop-bonuses-offer-product-info-skeleton-description"]')),
     ].filter(Boolean).join('\n\n') || null,
       conditions, steps, links: links(root), maxCashbackAmount: null, minPurchaseAmount: null };
 }
@@ -428,7 +453,7 @@ export async function openInlineDetail(
   target.click();
   if (bankId === 'alfa') await waitFor(() => document.querySelector('[role="dialog"] [data-test-id="offer-details-body"]'), item.name);
   else if (bankId === 'vtb') await waitFor(() => document.querySelector('.omega-ui-retail__bottom-sheet'), item.name);
-  else await waitFor(() => document.querySelector('[data-qa-type="desktop-bonuses-offer"]'), item.name);
+  else await waitFor(() => document.querySelector('[data-qa-type~="desktop-bonuses-offer"]'), item.name);
   const rawDetail = await readDetail(bankId, item);
   const detail = enrich ? await enrich(rawDetail) : rawDetail;
   if (bankId === 'alfa') document.querySelector<HTMLElement>('[role="dialog"] [data-test-id="side-panel-header-back"]')?.click();

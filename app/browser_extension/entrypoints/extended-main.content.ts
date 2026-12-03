@@ -1,4 +1,8 @@
-type PageRequest = { type: 'cashflow:extended-main-request'; nonce: string; kind: 'tbank-cards' | 'alfa-cards' | 'alfa-rules' | 'vtb-catalogue' };
+// First token of data-qa-type; T-Bank appends extra tokens such as "click-area".
+const qaType = (element: Element) =>
+  (element.getAttribute('data-qa-type') || '').trim().split(/\s+/)[0] || '';
+
+type PageRequest ={ type: 'cashflow:extended-main-request'; nonce: string; kind: 'tbank-cards' | 'alfa-cards' | 'alfa-rules' | 'vtb-catalogue' };
 
 export default defineContentScript({
   matches: ['https://www.tbank.ru/*', 'https://web.alfabank.ru/*', 'https://online.sbpvtb.ru/*'],
@@ -42,7 +46,7 @@ export default defineContentScript({
         data = latestVtbCatalogue;
       } else if (event.data.kind === 'tbank-cards') {
         data = [...document.querySelectorAll<HTMLElement>('[data-qa-type^="desktop-bonuses-category-list-offer-"]')]
-          .filter((card) => /^desktop-bonuses-category-list-offer-\d+$/.test(card.getAttribute('data-qa-type') || ''))
+          .filter((card) => /^desktop-bonuses-category-list-offer-\d+$/.test(qaType(card)))
           .map((card) => {
             const offer = propsOf(card).find((props) => props.offer?.offerId)?.offer;
             return offer ? {

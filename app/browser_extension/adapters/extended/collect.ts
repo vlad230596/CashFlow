@@ -42,9 +42,11 @@ async function send<T>(tabId: number, message: Message, attempts = 20): Promise<
 // Tabs opened before the extension was (re)loaded have no content scripts;
 // reloading the page injects them.
 async function ensureContentScript(tabId: number) {
+  // Another content script (the category probe) may be the only listener in
+  // the tab; Chrome then resolves the ping with undefined instead of failing,
+  // so only an explicit `true` proves the extended script is there.
   try {
-    await browser.tabs.sendMessage(tabId, { type: 'cashflow:extended-ping' });
-    return;
+    if (await browser.tabs.sendMessage(tabId, { type: 'cashflow:extended-ping' }) === true) return;
   } catch { /* No receiver in this tab yet. */ }
   await browser.tabs.reload(tabId);
   await sleep(500);
@@ -52,7 +54,9 @@ async function ensureContentScript(tabId: number) {
     if ((await browser.tabs.get(tabId)).status === 'complete') break;
     await sleep(150);
   }
-  await send(tabId, { type: 'cashflow:extended-ping' });
+  if (await send(tabId, { type: 'cashflow:extended-ping' }) !== true) {
+    throw new Error('Скрипт сбора не загрузился во вкладке — обновите её и повторите');
+  }
 }
 
 async function navigate(tabId: number, url: string) {
