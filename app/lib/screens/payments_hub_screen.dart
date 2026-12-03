@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/planned_payment_model.dart';
 import '../models/subscription_model.dart';
 import '../providers/data_provider.dart';
+import '../services/payment_calendar.dart';
 import '../services/payment_schedule.dart';
 import '../utils/cashflow_formatters.dart';
+import 'payments_calendar_view.dart';
 import 'planned_payments_screen.dart';
 import 'subscriptions_screen.dart';
 import 'widgets/reminder_days_field.dart';
 
-/// Sections of the «Платежи» overview, in display order.
-enum PaymentsSection { subscriptions, recurring, oneOff }
+export '../services/payment_calendar.dart' show PaymentsSection;
+
+/// «Календарь» (default) or «Список».
+enum PaymentsViewMode { calendar, list }
+
+const paymentsViewModeKey = 'payments.viewMode';
+const paymentsCalendarCollapsedKey = 'payments.calendarCollapsed';
 
 extension PaymentsSectionLabels on PaymentsSection {
   String get title => switch (this) {
@@ -37,11 +45,6 @@ extension PaymentsSectionLabels on PaymentsSection {
         PaymentsSection.recurring => PlannedPaymentKind.recurring,
         PaymentsSection.oneOff => PlannedPaymentKind.oneOff,
       };
-
-  static PaymentsSection forKind(PlannedPaymentKind? kind) =>
-      kind == PlannedPaymentKind.oneOff
-          ? PaymentsSection.oneOff
-          : PaymentsSection.recurring;
 }
 
 /// One row of the overview: a subscription or a planned payment reduced to
@@ -66,7 +69,7 @@ class PaymentsOverviewEntry {
   PaymentsOverviewEntry.payment(
     PlannedPaymentModel this.payment, {
     required DateTime today,
-  })  : section = PaymentsSectionLabels.forKind(payment.kind),
+  })  : section = paymentsSectionForKind(payment.kind),
         subscription = null,
         id = payment.id,
         name = payment.name,
@@ -166,6 +169,72 @@ class PaymentsHubScreen extends StatefulWidget {
 class PaymentsHubScreenState extends State<PaymentsHubScreen> {
   bool _history = false;
   PaymentsSelection? _selection;
+  var _mode = PaymentsViewMode.calendar;
+  bool _calendarCollapsed = false;
+
+  PaymentsViewMode get mode => _mode;
+
+  bool get calendarCollapsed => _calendarCollapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreViewPreferences();
+  }
+
+  /// The last mode and collapsed state are remembered per device.
+  Future<void> _restoreViewPreferences() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final mode = preferences.getString(paymentsViewModeKey);
+      final collapsed = preferences.getBool(paymentsCalendarCollapsedKey);
+      if (!mounted) return;
+      setState(() {
+        _mode = PaymentsViewMode.values
+                .where((value) => value.name == mode)
+                .firstOrNull ??
+            _mode;
+        _calendarCollapsed = collapsed ?? _calendarCollapsed;
+      });
+    } catch (_) {
+      // Preferences are a convenience; the defaults work without them.
+    }
+  }
+
+  Future<void> _savePreference(
+    Future<bool> Function(SharedPreferences preferences) write,
+  ) async {
+    try {
+      await write(await SharedPreferences.getInstance());
+    } catch (_) {}
+  }
+
+  void selectMode(PaymentsViewMode mode) {
+    if (mode == _mode) return;
+    setState(() {
+      _mode = mode;
+      if (mode == PaymentsViewMode.calendar) _history = false;
+    });
+    _savePreference((p) => p.setString(paymentsViewModeKey, mode.name));
+  }
+
+  void setCalendarCollapsed(bool collapsed) {
+    if (collapsed == _calendarCollapsed) return;
+    setState(() => _calendarCollapsed = collapsed);
+    _savePreference((p) => p.setBool(paymentsCalendarCollapsedKey, collapsed));
+  }
+
+  /// Opens a calendar or upcoming item: details always open as a page.
+  Future<void> openOccurrence(PaymentOccurrence item) {
+    final today = context.read<DataProvider>().businessToday;
+    final entry = item.subscription != null
+        ? PaymentsOverviewEntry.subscription(item.subscription!, today: today)
+        : PaymentsOverviewEntry.payment(item.payment!, today: today);
+    if (entry.id != null) {
+      setState(() => _selection = (section: entry.section, id: entry.id!));
+    }
+    return _pushDetails(entry);
+  }
 
   /// Whether archived and paid items are shown instead of current ones.
   bool get showsHistory => _history;
@@ -214,7 +283,10 @@ class PaymentsHubScreenState extends State<PaymentsHubScreen> {
         _selection = (section: entry.section, id: entry.id!);
       }
     });
-    if (MediaQuery.sizeOf(context).width < 840) await _pushDetails(entry);
+    if (MediaQuery.sizeOf(context).width < 840 ||
+        _mode == PaymentsViewMode.calendar) {
+      await _pushDetails(entry);
+    }
   }
 
   Future<void> _pushDetails(PaymentsOverviewEntry entry) => Navigator.of(
@@ -324,73 +396,136 @@ class PaymentsHubScreenState extends State<PaymentsHubScreen> {
                 onAdd: _addItem,
                 onEditReminders: _editReminders,
               );
+              final calendar = _mode == PaymentsViewMode.calendar;
               return Scaffold(
                 appBar: AppBar(
                   title: Text(_history ? 'Архив платежей' : 'Платежи'),
+                  bottom: _ModeSwitch(selected: _mode, onChanged: selectMode),
                   actions: [
-                    IconButton(
-                      key: const ValueKey('payments-history-toggle'),
-                      tooltip:
-                          _history ? 'Показать текущие' : 'Архив и оплаченные',
-                      onPressed: () => setState(() {
-                        _history = !_history;
-                        _selection = null;
-                      }),
-                      icon: Icon(
-                        _history
-                            ? Icons.inventory_2
-                            : Icons.inventory_2_outlined,
+                    if (!calendar)
+                      IconButton(
+                        key: const ValueKey('payments-history-toggle'),
+                        tooltip: _history
+                            ? 'Показать текущие'
+                            : 'Архив и оплаченные',
+                        onPressed: () => setState(() {
+                          _history = !_history;
+                          _selection = null;
+                        }),
+                        icon: Icon(
+                          _history
+                              ? Icons.inventory_2
+                              : Icons.inventory_2_outlined,
+                        ),
                       ),
-                    ),
+                    if (!_history)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: IconButton.filled(
+                          key: const ValueKey('payments-add'),
+                          tooltip: 'Добавить платёж',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: _chooseNewItem,
+                          icon: const Icon(Icons.add),
+                        ),
+                      ),
                   ],
                 ),
-                floatingActionButton: _history
-                    ? null
-                    : FloatingActionButton.extended(
-                        key: const ValueKey('payments-add'),
-                        heroTag: 'payments-add',
-                        onPressed: _chooseNewItem,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Добавить'),
-                      ),
                 body: SafeArea(
                   top: false,
-                  child: expanded
-                      ? Row(
-                          children: [
-                            SizedBox(width: 460, child: list),
-                            const VerticalDivider(width: 1),
-                            Expanded(
-                              child: selected == null
-                                  ? Center(
-                                      child: Text(
-                                        'Выберите платёж',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
-                                      ),
-                                    )
-                                  : KeyedSubtree(
-                                      key: ValueKey(
-                                        '${selected.section.name}-${selected.id}',
-                                      ),
-                                      child: _details(selected, embedded: true),
-                                    ),
-                            ),
-                          ],
+                  child: calendar
+                      ? PaymentsCalendarView(
+                          collapsed: _calendarCollapsed,
+                          onCollapsedChanged: setCalendarCollapsed,
+                          onOpen: openOccurrence,
                         )
-                      : Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 720),
-                            child: list,
-                          ),
-                        ),
+                      : expanded
+                          ? Row(
+                              children: [
+                                SizedBox(width: 460, child: list),
+                                const VerticalDivider(width: 1),
+                                Expanded(
+                                  child: selected == null
+                                      ? Center(
+                                          child: Text(
+                                            'Выберите платёж',
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.titleMedium,
+                                          ),
+                                        )
+                                      : KeyedSubtree(
+                                          key: ValueKey(
+                                            '${selected.section.name}-${selected.id}',
+                                          ),
+                                          child: _details(selected,
+                                              embedded: true),
+                                        ),
+                                ),
+                              ],
+                            )
+                          : Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 720),
+                                child: list,
+                              ),
+                            ),
                 ),
               );
             },
           );
         },
+      );
+}
+
+class _ModeSwitch extends StatelessWidget implements PreferredSizeWidget {
+  const _ModeSwitch({required this.selected, required this.onChanged});
+
+  final PaymentsViewMode selected;
+  final ValueChanged<PaymentsViewMode> onChanged;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(56);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<PaymentsViewMode>(
+                key: const ValueKey('payments-mode-switch'),
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  minimumSize: WidgetStatePropertyAll(Size(0, 44)),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: PaymentsViewMode.calendar,
+                    label: Text('Календарь',
+                        key: ValueKey('payments-mode-calendar')),
+                  ),
+                  ButtonSegment(
+                    value: PaymentsViewMode.list,
+                    label: Text('Список', key: ValueKey('payments-mode-list')),
+                  ),
+                ],
+                selected: {selected},
+                onSelectionChanged: (value) => onChanged(value.first),
+              ),
+            ),
+          ),
+        ),
       );
 }
 

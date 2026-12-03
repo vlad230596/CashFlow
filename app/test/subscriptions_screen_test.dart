@@ -7,9 +7,12 @@ import 'package:cashflow/theme/cashflow_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/mcc_test_cache.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('compact shell fits five destinations at 360 px', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -30,6 +33,8 @@ void main() {
     final provider = _providerWithSubscriptions();
 
     await tester.pumpWidget(_app(provider, const PaymentsHubScreen()));
+    await tester.pumpAndSettle();
+    await _showList(tester);
 
     expect(find.text('Списание сегодня'), findsOneWidget);
     expect(find.text('499 ₽'), findsWidgets);
@@ -48,6 +53,8 @@ void main() {
     await tester.pumpWidget(
       _app(_providerWithSubscriptions(), const PaymentsHubScreen()),
     );
+    await tester.pumpAndSettle();
+    await _showList(tester);
 
     expect(find.text('Следующее списание'), findsOneWidget);
     expect(find.text('История платежей'), findsOneWidget);
@@ -103,4 +110,9 @@ class _TestDataProvider extends DataProvider {
   @override
   Future<SubscriptionModel> fetchSubscription(int id) async =>
       subscriptions.firstWhere((item) => item.id == id);
+}
+
+Future<void> _showList(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('payments-mode-list')));
+  await tester.pumpAndSettle();
 }

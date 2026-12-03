@@ -10,11 +10,14 @@ import 'package:cashflow/theme/cashflow_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_reminders.dart';
 import 'support/mcc_test_cache.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('Платежи tab shows one list grouped by kind at 360 px',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 1600));
@@ -24,6 +27,7 @@ void main() {
     await tester.pumpWidget(_app(provider, const HomeScreen()));
     await tester.tap(find.byKey(const ValueKey('shell-destination-Платежи')));
     await tester.pumpAndSettle();
+    await _showList(tester);
 
     final headers = [
       for (final section in PaymentsSection.values)
@@ -59,6 +63,7 @@ void main() {
 
     await tester.pumpWidget(_app(provider, const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
     await tester
         .tap(find.byKey(const ValueKey('payments-reminder-recurring-5')));
     await tester.pumpAndSettle();
@@ -94,6 +99,7 @@ void main() {
     await tester
         .pumpWidget(_app(_providerWithPayments(), const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
     await tester.tap(find.byKey(const ValueKey('payments-add')));
     await tester.pumpAndSettle();
 
@@ -116,6 +122,7 @@ void main() {
     await tester
         .pumpWidget(_app(_TestDataProvider(), const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
 
     for (final section in PaymentsSection.values) {
       expect(find.byKey(ValueKey('payments-empty-${section.name}')),
@@ -149,6 +156,7 @@ void main() {
 
     await tester.pumpWidget(_app(provider, const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
     expect(find.text('Налог'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('payments-history-toggle')));
@@ -169,6 +177,7 @@ void main() {
 
     await tester.pumpWidget(_app(provider, const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
     expect(find.byType(SubscriptionDetails), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('payments-entry-oneOff-6')));
@@ -187,6 +196,7 @@ void main() {
     await tester
         .pumpWidget(_app(_providerWithPayments(), const PaymentsHubScreen()));
     await tester.pumpAndSettle();
+    await _showList(tester);
     final hub = tester.state<PaymentsHubScreenState>(
       find.byType(PaymentsHubScreen),
     );
@@ -415,3 +425,8 @@ String? _reminderText(WidgetTester tester, String key) => tester
 
 String _date(DateTime value) => '${value.day.toString().padLeft(2, '0')}.'
     '${value.month.toString().padLeft(2, '0')}.${value.year}';
+
+Future<void> _showList(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('payments-mode-list')));
+  await tester.pumpAndSettle();
+}

@@ -44,6 +44,13 @@ Main user flows:
   files alone; DataProvider and backend separation remain partial.
 - `lib/models/` contains plain model classes with `fromJson` factories and static `toJson` methods.
 - `lib/screens/home_screen.dart` defines the five-destination adaptive shell: Benefit, Plan, Offers, Payments («Платежи»), and More.
+- «Платежи» has two modes, «Календарь» (default) and «Список»; the last mode and
+  whether the month card is collapsed are kept in SharedPreferences
+  (`payments.viewMode`, `payments.calendarCollapsed`). The calendar
+  (`payments_calendar_view.dart`) is a month heat map of day sums with per-kind
+  totals plus «Ближайшие 7 дней»; its occurrences, sums and reminder-state labels
+  come from `lib/services/payment_calendar.dart` (anchored schedules for unpaid
+  dates, records for paid ones; sums use one currency, RUB when present).
 - `lib/screens/payments_hub_screen.dart` is one list grouped into Подписки /
   Регулярные / Разовые (`buildPaymentsOverview`); every current item shows its next
   due date and a reminder button that edits `reminder_days` in place. «Добавить»
